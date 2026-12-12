@@ -19,8 +19,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-NAME=production-ai-flagship-clamd
-LABEL=org.production-ai-flagship.role=local-clamd
+NAME=proper-papers-clamd
+LABEL=org.proper-papers.role=local-clamd
 PORT=3310
 # The pinned image is published for linux/amd64 only, so it is requested
 # explicitly: on Apple Silicon Docker then runs it under emulation instead of
@@ -61,7 +61,7 @@ state() {
 
 require_ours() {
   local label
-  label="$(docker inspect -f '{{index .Config.Labels "org.production-ai-flagship.role"}}' "$NAME")"
+  label="$(docker inspect -f '{{index .Config.Labels "org.proper-papers.role"}}' "$NAME")"
   [ "$label" = "local-clamd" ] || fail "a container named $NAME exists but is not this project's; not touching it"
 }
 

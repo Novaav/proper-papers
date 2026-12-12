@@ -60,7 +60,7 @@ RUNNER_FAILURES = frozenset(
 # deterministic function of the same bytes and the same parser image.
 TRANSIENT_FAILURES = frozenset({"sandbox_unavailable"})
 
-RUN_LABEL = "org.production-ai-flagship.role=parser-run"
+RUN_LABEL = "org.proper-papers.role=parser-run"
 # Exit status of a process killed by SIGXCPU (the CPU-time limit): 128 + 24.
 EXIT_CPU_LIMIT = 152
 # Exit status of a process killed by SIGKILL (128 + 9), which is how the kernel's
@@ -218,7 +218,7 @@ def parse_in_sandbox(content: bytes, settings: SandboxSettings) -> ParseOutcome:
     """Parse one document in a fresh isolated container; never raises for document problems."""
     if len(content) > MAX_INPUT_BYTES:
         return _failed("input_too_large")
-    name = f"production-ai-flagship-parse-{uuid.uuid4().hex}"
+    name = f"proper-papers-parse-{uuid.uuid4().hex}"
     try:
         return _run(content, settings, name)
     finally:

@@ -14,7 +14,7 @@ import zlib
 MARKER = b"PRODUCTION-AI-FLAGSHIP-SYNTHETIC-SCANNER-TEST-MARKER-2026"
 
 _PAD = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
-_ID = hashlib.md5(b"production-ai-flagship synthetic").digest()
+_ID = hashlib.md5(b"proper-papers synthetic").digest()
 
 
 def eicar() -> bytes:

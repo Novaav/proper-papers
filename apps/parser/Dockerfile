@@ -19,7 +19,7 @@ RUN python -m pip install --require-hashes --no-deps --only-binary=:all: -r /tmp
 COPY src/docparser /usr/local/lib/python3.14/site-packages/docparser
 RUN python -m compileall -q /usr/local/lib/python3.14/site-packages/docparser
 
-LABEL org.production-ai-flagship.role=parser
+LABEL org.proper-papers.role=parser
 USER 65534:65534
 # The supervisor runs the parser (python -I -m docparser) as its only child and
 # reports a kernel OOM kill from the cgroup's own counter (docparser/supervise.py).

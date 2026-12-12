@@ -6,7 +6,6 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "alembic>=1.20.0,<1.21",
-    "anthropic>=1.11.0,<1.12",
     "fastapi>=0.141.1",
     "psycopg[binary]>=3.3.6,<3.4",
     "pyjwt[crypto]>=2.15.0,<2.16",
@@ -15,12 +14,21 @@ dependencies = [
 ]
 
 [dependency-groups]
+# Evaluation only: the model proposer behind `make eval-assisted` (src/api/extraction/proposer.py).
+# Nothing on the request or worker path imports it; a runtime install can leave it out
+# with `uv sync --locked --no-group eval --no-dev`.
+eval = [
+    "anthropic>=1.11.0,<1.12",
+]
 dev = [
     "httpx>=0.28.1",
     "mypy>=2.3.1",
     "pytest>=9.1.1",
     "ruff>=0.16.9",
 ]
+
+[tool.uv]
+default-groups = ["dev", "eval"]
 
 [build-system]
 requires = ["uv_build>=0.10.4,<0.11"]

@@ -439,7 +439,7 @@ def test_isolation_properties_inside_the_container(
 ) -> None:
     # A secret in the runner's environment must not reach the container.
     monkeypatch.setenv("PARSER_SANDBOX_TEST_SECRET", "do-not-leak")
-    name = f"production-ai-flagship-probe-{uuid.uuid4().hex}"
+    name = f"proper-papers-probe-{uuid.uuid4().hex}"
     try:
         result = subprocess.run(
             docker_run_command(settings, name, entrypoint=_python(PROBE)),
@@ -609,9 +609,7 @@ def test_untrusted_or_abnormal_output_fails_closed(
 
 @real
 def test_a_missing_image_is_unavailable_never_pulled(settings: SandboxSettings) -> None:
-    missing = replace(
-        settings, image=f"production-ai-flagship-parser:missing-{uuid.uuid4().hex[:8]}"
-    )
+    missing = replace(settings, image=f"proper-papers-parser:missing-{uuid.uuid4().hex[:8]}")
     outcome = parse_in_sandbox(build(Document((LABELLED,))), missing)
     assert outcome == ParseFailed("sandbox_unavailable")
     assert _leftover_containers() == []
@@ -652,7 +650,7 @@ def test_the_parsers_own_limits_apply_inside_the_container(settings: SandboxSett
         "    'cpu': resource.getrlimit(resource.RLIMIT_CPU),\n"
         "    'nofile': resource.getrlimit(resource.RLIMIT_NOFILE)}))\n"
     )
-    name = f"production-ai-flagship-probe-{uuid.uuid4().hex}"
+    name = f"proper-papers-probe-{uuid.uuid4().hex}"
     try:
         result = subprocess.run(
             docker_run_command(settings, name, entrypoint=_python(code)),
