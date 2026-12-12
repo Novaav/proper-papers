@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 // Server Component: it reads the session but never changes cookies. Any
 // invalid session (missing, expired, or rejected by the API) redirects to the
-// login route handler, whose response clears the session cookie.
+// login route handler; a successful sign-in replaces the cookie.
 export default async function AccountPage() {
   const session = await readSession();
   if (!session) redirect(loginPath("/account"));

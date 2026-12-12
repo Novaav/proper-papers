@@ -42,6 +42,21 @@ export const COOKIE_ATTRIBUTES = {
 
 type Passwords = Record<string, string>;
 
+/**
+ * Browsers drop a Set-Cookie of about 4096 bytes (name, value and attributes),
+ * and drop it silently. A sealed session above this is refused up front so the
+ * sign-in fails visibly instead of looping.
+ */
+export const MAX_SESSION_COOKIE_VALUE = 3800;
+
+/** The sealed session would not fit in a cookie. */
+export class SessionTooLargeError extends Error {
+  constructor() {
+    super("sealed session exceeds the cookie size limit");
+    this.name = "SessionTooLargeError";
+  }
+}
+
 export async function sealSession(
   session: Session,
   passwords: Passwords,
@@ -60,6 +75,7 @@ export async function sealSession(
     },
     { password: passwords, ttl: maxAge },
   );
+  if (value.length > MAX_SESSION_COOKIE_VALUE) throw new SessionTooLargeError();
   return { value, maxAge };
 }
 

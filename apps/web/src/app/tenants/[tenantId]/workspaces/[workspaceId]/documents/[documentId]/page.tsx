@@ -154,11 +154,16 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   // The success message says what the API now says, not just that a form was
   // sent: the remaining review count and the approved version come from the
   // review state read for this very page load.
+  // The ?review= code comes from the URL, so a success message is shown only
+  // when the review state read for this load corroborates it; otherwise a
+  // forged link would claim a save or approval that never happened.
   const started =
     query.review === "decided" && flash
-      ? `${flash}${remainingText(record, reviewing)}`
+      ? hasDecision(reviewing)
+        ? `${flash}${remainingText(record, reviewing)}`
+        : null
       : query.review === "approved" && flash
-        ? approvedText(flash, reviewing)
+        ? approvedText(reviewing)
         : flash;
 
   return (
@@ -310,15 +315,23 @@ function remainingText(
     : " Every flagged field is decided.";
 }
 
-// After an approval: the version the API now lists as current, if it does.
+// After an approval: the version the API now lists as current; nothing when
+// it does not (the message would be false).
 function approvedText(
-  fallback: string,
   review: ReturnType<typeof reviewView> | null,
-): string {
+): string | null {
   const newest = review?.versions[0];
   return newest?.current
     ? `Record approved as version ${newest.version}.`
-    : fallback;
+    : null;
+}
+
+// Whether the API's review state holds at least one decision for this run.
+function hasDecision(review: ReturnType<typeof reviewView> | null): boolean {
+  return (
+    review !== null &&
+    Object.values(review.fields).some((field) => field.decisionText !== null)
+  );
 }
 
 // The record's approval state as a fact in the status strip.

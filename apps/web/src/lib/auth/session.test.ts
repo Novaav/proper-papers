@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  MAX_SESSION_COOKIE_VALUE,
   MAX_SESSION_SECONDS,
+  SessionTooLargeError,
   sealSession,
   sealTransaction,
   unsealSession,
@@ -78,4 +80,17 @@ test("a transaction cannot be read as a session and vice versa", async () => {
     codeVerifier: "v",
     returnTo: "/",
   });
+});
+
+test("a session that would not fit in a cookie is refused, not sealed", async () => {
+  // About 2.8 KB of token already seals to 4 KB, which browsers drop silently.
+  const big = { ...SESSION, accessToken: "t".repeat(3000) };
+  await assert.rejects(() => sealSession(big, KEY, NOW), SessionTooLargeError);
+  // A realistic token still fits comfortably.
+  const ok = await sealSession(
+    { ...SESSION, accessToken: "t".repeat(1500) },
+    KEY,
+    NOW,
+  );
+  assert.ok(ok.value.length <= MAX_SESSION_COOKIE_VALUE);
 });

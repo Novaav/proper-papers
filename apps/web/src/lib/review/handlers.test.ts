@@ -534,3 +534,223 @@ test("a form declared larger than a review form is refused without reading it", 
   );
   assert.equal(calls.length, 0);
 });
+
+// A body of `chunks` chunks of `size` bytes that counts how many bytes were pulled.
+function countedBody(chunks: number, size: number) {
+  const state = { pulled: 0 };
+  let sent = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent === chunks) {
+        controller.close();
+        return;
+      }
+      sent += 1;
+      state.pulled += size;
+      controller.enqueue(new TextEncoder().encode("a".repeat(size)));
+    },
+  });
+  return { body, state };
+}
+
+function streamed(body: ReadableStream<Uint8Array>, length: string | null) {
+  const headers: Record<string, string> = {
+    Origin: ORIGIN,
+    "Content-Type": "application/x-www-form-urlencoded",
+  };
+  if (length !== null) headers["Content-Length"] = length;
+  return new Request(`${ORIGIN}${PAGE}/review/decisions`, {
+    method: "POST",
+    headers,
+    body,
+    duplex: "half",
+  } as RequestInit);
+}
+
+test("an oversize form with no Content-Length is cut off at the cap, not read whole", async () => {
+  const { body, state } = countedBody(2048, 512); // 1 MiB
+  const { deps, calls } = decisionDeps({ state: "decided" });
+  const answer = await handleDecision(
+    streamed(body, null),
+    TENANT,
+    WORKSPACE,
+    DOCUMENT,
+    deps,
+  );
+  assert.equal(
+    answer.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(calls.length, 0);
+  assert.ok(state.pulled <= 2048 + 2 * 512, `pulled ${state.pulled} bytes`);
+});
+
+test("a lying Content-Length does not lift the cap", async () => {
+  const { body, state } = countedBody(2048, 512);
+  const { deps, calls } = decisionDeps({ state: "decided" });
+  const answer = await handleDecision(
+    streamed(body, "100"),
+    TENANT,
+    WORKSPACE,
+    DOCUMENT,
+    deps,
+  );
+  assert.equal(
+    answer.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(calls.length, 0);
+  assert.ok(state.pulled <= 2048 + 2 * 512, `pulled ${state.pulled} bytes`);
+});
+
+test("a form of exactly the cap is read; one byte more is refused", async () => {
+  // Empty pairs ("&") are ignored by the parser, so they pad a valid form.
+  const pad = (total: number) =>
+    DECISION_FORM + "&".repeat(total - DECISION_FORM.length);
+  const exact = decisionDeps({ state: "decided" });
+  const at = await handleDecision(
+    post(pad(2048)),
+    TENANT,
+    WORKSPACE,
+    DOCUMENT,
+    exact.deps,
+  );
+  assert.equal(at.headers.get("location")?.includes("review=decided"), true);
+  assert.equal(exact.calls.length, 1);
+
+  const over = decisionDeps({ state: "decided" });
+  const beyond = await handleDecision(
+    post(pad(2049)),
+    TENANT,
+    WORKSPACE,
+    DOCUMENT,
+    over.deps,
+  );
+  assert.equal(
+    beyond.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(over.calls.length, 0);
+});
+
+// A body whose underlying source records cancellation and can fail on read.
+function watchedBody(
+  chunks: string[],
+  failAfter: number | null = null,
+): { body: ReadableStream<Uint8Array>; state: { cancelled: boolean } } {
+  const state = { cancelled: false };
+  let index = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (failAfter !== null && index === failAfter) {
+        throw new Error("connection reset");
+      }
+      const chunk = chunks[index];
+      if (chunk === undefined) {
+        controller.close();
+        return;
+      }
+      index += 1;
+      controller.enqueue(new TextEncoder().encode(chunk));
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  return { body, state };
+}
+
+async function decideWith(request: Request) {
+  const { deps, calls } = decisionDeps({ state: "decided" });
+  const answer = await handleDecision(
+    request,
+    TENANT,
+    WORKSPACE,
+    DOCUMENT,
+    deps,
+  );
+  return { answer, calls };
+}
+
+test("exceeding the cap cancels the stream and releases the reader", async () => {
+  const { body, state } = watchedBody(
+    Array.from({ length: 200 }, () => "a".repeat(1000)),
+  );
+  const request = streamed(body, null);
+  const { answer, calls } = await decideWith(request);
+  assert.equal(
+    answer.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(calls.length, 0);
+  // The request wraps the body in a pipe; the cancel reaches the source a tick later.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(state.cancelled, true);
+  assert.equal(request.body?.locked, false);
+});
+
+test("a read that fails is an invalid form, not an error, and the stream is released", async () => {
+  const { body, state } = watchedBody([DECISION_FORM.slice(0, 20)], 1);
+  const request = streamed(body, null);
+  const { answer, calls } = await decideWith(request);
+  assert.equal(
+    answer.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(state.cancelled, false); // already errored; nothing left to cancel
+  assert.equal(request.body?.locked, false);
+});
+
+test("an aborted request is an invalid form and releases the stream", async () => {
+  const controller = new AbortController();
+  const { body } = watchedBody([DECISION_FORM.slice(0, 20)]);
+  let release!: () => void;
+  const stalled = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      c.close();
+    },
+  });
+  void body;
+  const request = new Request(`${ORIGIN}${PAGE}/review/decisions`, {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: stalled,
+    duplex: "half",
+    signal: controller.signal,
+  } as RequestInit);
+  const pending = decideWith(request);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  controller.abort();
+  release?.();
+  const { answer, calls } = await pending;
+  assert.equal(
+    answer.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(request.body?.locked, false);
+});
+
+test("a body that is not UTF-8 is an invalid form", async () => {
+  const request = new Request(`${ORIGIN}${PAGE}/review/decisions`, {
+    method: "POST",
+    headers: {
+      Origin: ORIGIN,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new Uint8Array([0x72, 0x75, 0x6e, 0xff, 0xfe]),
+  });
+  const { answer, calls } = await decideWith(request);
+  assert.equal(
+    answer.headers.get("location"),
+    `${ORIGIN}${PAGE}?review=invalid`,
+  );
+  assert.equal(calls.length, 0);
+});
