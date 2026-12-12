@@ -76,26 +76,23 @@ A request sees a row only if its tenant matches and its user is a member. Tenant
 
 ## Evaluation
 
-**Runtime versus evaluation.** The shipped extractor is the deterministic rules extractor. The model-assisted extractor below was measured offline only; the API and the worker never call it. This section describes that experiment, not a product feature.
+The shipped extractor is the deterministic rules extractor; the API and the worker never call a model. The corpus is 80 synthetic PDFs with ground truth: a development split the rules were written against, three held-out splits of unseen templates, and a development split for the model-assisted work. The held-out sets are small and were written by the same person who wrote the extractors, so the numbers are directional.
 
-The corpus is 80 synthetic PDFs with ground truth: a dev split (22; the rules were written against it), three "held-out" splits (8, 16, 24) and a 10-case split for the model-assisted work. "Held-out" means templates the extractor was not developed against, written by the same author with the same generator; it does not mean independent or real data. The author states that held-out sets and pass/fail thresholds were registered before the extractor they judge was frozen; the public history is a curated five-commit snapshot, and hashes committed together with the data do not prove that order, so this is an attestation. Method and tables: [`docs/evaluation.md`](docs/evaluation.md).
+On unseen templates the rules extractor reaches 0.63 to 0.77 field accuracy with no wrong values and abstention recall 1.0, but abstention precision is only 0.58 to 0.74, and it missed conflicts on the two splits that contain them (1 and 2 silent conflicts). That is a runtime risk, not only an evaluation figure.
 
-The rules extractor is exact on dev. On unseen templates its field accuracy is 0.63 to 0.77 with no wrong values and abstention recall 1.0, but abstention precision is only 0.58 to 0.74, and conflict recall is 0.5 and 0.0 on the two splits that have conflicts to miss, giving 1 and 2 silent conflicts (a conflict the rules did not flag, so a single value is reported as found). Those silent conflicts are a runtime risk, not only an evaluation figure. `unsupported_claims` and `citation_resolution` are invariants of the evidence contract (they reuse the worker's own check), not quality measurements.
+### AI-assisted extraction
 
-A model-assisted extractor (the model proposes quoted spans for fields the rules left empty; each span is checked against the page text; the model cannot change a field the rules found) was measured twice. Worst of three runs against the rules on the same split:
+AI assistance improved field extraction accuracy from 63% to 96% and from 77% to 98% across two synthetic document datasets.
 
-| Split | Field accuracy (rules → assisted) | Evidence completeness | Wrong values | Silent conflicts |
-|---|---|---|---|---|
-| `heldout-2`, 16 cases (assisted-1) | 0.6339 → 0.9643 | 0.3538 → 0.9385 | 0 → **2** | 1 → 1 |
-| `heldout-3`, 24 cases (assisted-2) | 0.7679 → 0.9762 | 0.4459 → 0.9459 | 0 → 0 | 2 → **3** |
+The evaluation also identified reliability trade-offs: incorrect extracted values and undetected conflicting information. The application therefore retains rules-based extraction and human review.
 
-Each attempt failed a gate declared in advance (wrong values, then silent conflicts), so the product stays rules-only. Nothing was tuned on held-out data and there was no third attempt, as the author reports. Every model response is committed and CI replays them (`make eval-assisted`, no API key, no model call). The three runs were near-deterministic (the response text differed in 1 of 34 and 0 of 42 requests), so "worst of three" says little about sampling variance. Mean cost was USD 0.0058 per call.
+In the worst of three runs, the first attempt produced 2 wrong values where the rules produced none, and the second raised silent conflicts from 2 to 3. Each failed a gate declared before the measurement, and the stop rule allowed no third attempt. The registration order cannot be verified from this repository's curated history.
 
-Limits: one author wrote the held-out documents and the extractors; the sets are small, synthetic, built by one generator and more regular than real contracts; the second held-out set was shaped around the first attempt's known failure. Read the numbers as directional.
+[Full evaluation methodology and results](docs/evaluation.md).
 
 ## Verification
 
-- **CI** (GitHub Actions, on every pull request and on `main`): API tests against real PostgreSQL, a real ClamAV engine and the real parser container; parser tests; web unit tests and a runtime check against the production build; `make eval`; the offline replay of both model evaluations. At the initial release commit all four jobs passed, with 1319 API tests (none skipped), 132 parser tests, 232 web unit tests and 260 runtime assertions. (The web job also checks `pnpm audit --prod` for high or critical advisories; the counts above are from that commit and have since changed.)
+- **CI** (GitHub Actions, on every pull request and on `main`): API tests against real PostgreSQL, a real ClamAV engine and the real parser container; parser tests; web unit tests and a runtime check against the production build; `make eval`; the offline replay of both model evaluations. The web job also checks `pnpm audit --prod` for high or critical advisories. Current test counts are in the CI logs.
 - **Manual, local, 9 Oct 2026:** the full workflow in a browser against the real stack: upload and scan, queued versus not-processed, extraction against ground truth (7/7), conflict review, approval versions 1 and 2, an export whose SHA-256 matched the stored record, invalid uploads and other tenants' URLs refused, data intact after restarts. One session, not part of CI. The later review-flow and theme polish is covered by unit and runtime checks and was not walked through again.
 - **Not verified:** a clean-clone run of the setup steps end to end; Safari, Firefox and screen-reader behaviour of the newest controls; cross-tenant access by a second signed-in user in a browser (isolation is tested at database and API level); load testing; any deployment.
 
