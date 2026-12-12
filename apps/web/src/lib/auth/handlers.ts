@@ -62,7 +62,7 @@ export async function handleLogin(
   });
   // An existing session is left alone: this is a GET any site can link to, so
   // clearing here would let a cross-site link sign the user out. A successful
-  // callback replaces the session cookie; a failed one clears it.
+  // callback replaces the session cookie; a failed one leaves it in place.
   response.cookies.set(TRANSACTION_COOKIE, transaction, {
     ...COOKIE_ATTRIBUTES,
     maxAge: TRANSACTION_SECONDS,
