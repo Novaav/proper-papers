@@ -31,7 +31,7 @@ make api-db-up        # the local PostgreSQL cluster
 make demo-db          # the disposable demo database, migrated
 make api-scanner-up   # ClamAV on 127.0.0.1:3310 (first start downloads signatures)
 make parser-image     # the parser sandbox image
-docker image inspect --format '{{.Id}}' production-ai-flagship-parser:local   # -> PARSER_IMAGE_ID in .local/api.env
+docker image inspect --format '{{.Id}}' proper-papers-parser:local   # -> PARSER_IMAGE_ID in .local/api.env
 ```
 
 Then, each in its own terminal:

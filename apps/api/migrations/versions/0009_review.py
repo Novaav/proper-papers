@@ -20,9 +20,11 @@ finished run and approves the record; a `member` can only read.
   span or `unknown` with no value and a reason.
 
 Database rules:
-- Both tables are append-only for every role, app_owner included: a trigger
-  refuses UPDATE, DELETE and TRUNCATE. Triggers run as the invoker; no SECURITY
-  DEFINER.
+- Both tables are append-only for ordinary statements of every role, app_owner
+  included: a trigger refuses UPDATE, DELETE and TRUNCATE. Triggers run as the
+  invoker; no SECURITY DEFINER. The owner can still suspend them with DDL
+  (ALTER TABLE ... DISABLE TRIGGER), so the guarantee against the runtime role
+  is database-enforced and against the owner it is not.
 - A next number that is not previous + 1 raises unique_violation, like the race
   it reports (two writers with the same expectation); a decision newer than an
   approval's `decisions_through` raises SQLSTATE RV001 (the record changed).

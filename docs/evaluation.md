@@ -1,6 +1,13 @@
 # Evaluation
 
-How extraction quality is measured, what the numbers are, and why the runtime extractor is rules-only. Every figure below is from a committed file (linked) and can be reproduced; the dataset is named next to each number. 
+How extraction quality is measured, what the numbers are, and why the runtime extractor is rules-only. Every figure below is from a committed file (linked) and can be reproduced; the dataset is named next to each number.
+
+**Two different things are described here, and only the first ships.**
+
+- **Runtime (shipped):** the deterministic rules extractor `rules-1` (`extraction/extract.py`), followed by human review. No model is called by the API or the worker, and nothing in the request path imports the model code.
+- **Evaluated, not shipped:** a model-assisted extractor (`assisted.py`, `proposer.py`) used only by the offline evaluation tooling. It is a measured experiment in applied-AI engineering (span-only proposals, deterministic verification, fallback to the rules, pre-declared gates, a reported negative result), not a product capability. Its SDK dependency is in the optional `eval` dependency group of `apps/api`.
+
+All data is synthetic, written by the same author as the extractors, and built by one generator. Nothing here was measured on real or third-party agreements.
 
 ## Dataset
 
@@ -9,29 +16,37 @@ How extraction quality is measured, what the numbers are, and why the runtime ex
 | Split | Cases | Role |
 |---|---|---|
 | `dev` | 22 | The rules were written against these. Every accuracy gate is hard (100 %). |
-| `heldout` | 8 | Written from the contract before any extractor existed; gated on no regression. |
-| `heldout-2` | 16 | Pre-registered before any prompt or model existed; measures assisted-1. |
-| `heldout-3` | 24 | Pre-registered before assisted-2 was frozen; measures assisted-2. |
+| `heldout` | 8 | Written from the contract before any extractor existed (author's account); gated on no regression. |
+| `heldout-2` | 16 | Pre-registered (by the author's account) before any prompt or model existed; measures assisted-1. |
+| `heldout-3` | 24 | Pre-registered (by the author's account) before assisted-2 was frozen; measures assisted-2. |
 | `assist-dev` | 10 | Disjoint templates used to develop assisted-2. |
+
+"Held-out" here means templates the extractor was not developed against, written by the same author with the same generator family; it does not mean independent or real-world data. See [Limitations](#limitations).
 
 Expected evidence is registered as `{page, text, occurrence}`, so a returned span counts if it contains that occurrence; expectations do not depend on how an extractor chooses its quote.
 
 ## Rules extractor (`rules-1`), the runtime extractor
 
-| Split | Cases | Field accuracy | Evidence completeness | Outcome accuracy | Wrong values | Silent conflicts |
-|---|---|---|---|---|---|---|
-| `dev` | 22 | 1.00 | 1.00 | 1.00 | 0 | 0 |
-| `heldout` | 8 | 0.6964 | 0.5143 | 0.625 | 0 | 0 |
-| `heldout-2` | 16 | 0.6339 | 0.3538 | 0.375 | 0 | 1 |
-| `heldout-3` | 24 | 0.7679 | 0.4459 | 0.7083 | 0 | 2 |
+| Split | Cases | Field accuracy | Evidence completeness | Outcome accuracy | Wrong values | Abstention recall | Abstention precision | Conflict recall | Silent conflicts |
+|---|---|---|---|---|---|---|---|---|---|
+| `dev` | 22 | 1.00 | 1.00 | 1.00 | 0 | | | | 0 |
+| `heldout` | 8 | 0.6964 | 0.5143 | 0.625 | 0 | 1.0 | 0.625 | 1.0 | 0 |
+| `heldout-2` | 16 | 0.6339 | 0.3538 | 0.375 | 0 | 1.0 | 0.5778 | 0.5 | 1 |
+| `heldout-3` | 24 | 0.7679 | 0.4459 | 0.7083 | 0 | 1.0 | 0.7407 | 0.0 | 2 |
 
-Sources: [`heldout-baseline.json`](../corpus/eval/heldout-baseline.json), [`heldout-2-baseline.json`](../corpus/eval/heldout-2-baseline.json), [`heldout-3-baseline.json`](../corpus/eval/heldout-3-baseline.json); dev is a hard gate in `make eval`. Abstention recall is 1.0 on every held-out split: when the rules do not find a value they say so. The held-out misses are unseen phrasings that fail conservatively to UNKNOWN or needs-review, not invented values. The same author wrote the held-out documents and the extractor (see Limitations), so dev being 1.00 shows the rules fit their own cases, not that they generalise; the held-out rows are the generalisation signal.
+Sources: [`heldout-baseline.json`](../corpus/eval/heldout-baseline.json), [`heldout-2-baseline.json`](../corpus/eval/heldout-2-baseline.json), [`heldout-3-baseline.json`](../corpus/eval/heldout-3-baseline.json); dev is a hard gate in `make eval`. Abstention recall is 1.0 on every held-out split, but recall alone is cheap: an extractor that abstains a lot has perfect recall. Abstention precision (how often an abstention was right) is only 0.58 to 0.74, so many abstentions are misses of values that were present. The held-out misses are mostly unseen phrasings that fail to UNKNOWN or needs-review rather than invented values.
+
+**Silent conflicts exist at runtime.** Conflict recall is 0.5 on `heldout-2` and 0.0 on `heldout-3` (only a handful of conflict items per split, so these are small counts). When the rules miss a conflict, the field can be reported `found` with one value, and a non-blocking `found` field is approved "as extracted" without a reviewer decision. "Wrong values" counts only values outside the expected set, so a missed conflict is not counted there; the silent-conflict column is the one that shows it.
+
+`unsupported_claims` and `citation_resolution` (both `0`/`1.0` in the baselines) are invariants, not quality measurements: they are computed with the same `evidence_violations` check the worker already enforces on every run, so they hold by construction. They show the contract is honoured, not that extraction is good. The same author wrote the held-out documents and the extractor (see Limitations), so dev being 1.00 shows the rules fit their own cases, not that they generalise; the held-out rows are the generalisation signal.
 
 ## Model-assisted extraction: measured, not enabled
 
 Design ([`assisted.py`](../apps/api/src/api/extraction/assisted.py)): the rules run first and their results are final. For fields the rules left `not_found`, a model proposes quoted mentions; it decides no value. Each mention is verified deterministically (the quote must occur verbatim on that page, offsets computed locally) and then passes through the same normalisers and contract checks as the rules' own mentions. A wrong or missing model answer leaves the rules' result unchanged.
 
-Protocol: the held-out split and the decision thresholds were committed before the model-assisted extractor existed ([`heldout-2-preregistration.md`](../corpus/eval/heldout-2-preregistration.md), [`heldout-3-preregistration.md`](../corpus/eval/heldout-3-preregistration.md)). Each configuration (prompt hash, model, effort, verifier version, output schema hash) was frozen and pushed before its first held-out call, then measured in three runs. Rule: enable only if every hard gate holds on every run, every primary threshold holds on the worst run, and the budget holds. Otherwise report it as measured and ship rules-only.
+Protocol (as declared by the author): the held-out split and the decision thresholds were registered before the model-assisted extractor existed ([`heldout-2-preregistration.md`](../corpus/eval/heldout-2-preregistration.md), [`heldout-3-preregistration.md`](../corpus/eval/heldout-3-preregistration.md)), and each configuration (prompt hash, model, effort, verifier version, output schema hash) was frozen before its first held-out call, then measured in three runs.
+
+**What this repository can and cannot show about that order.** The public Git history is a curated snapshot of five commits made after development in a private repository (see the README), so it cannot show when each file was frozen or in what order. The pre-registration files pin SHA-256 hashes, but a hash committed in the same commit as the data it pins proves integrity of the data, not that it was committed before the model calls. The freeze order is therefore the author's attestation. Checks that do hold: a test fails if a pinned expected output changes, the committed model responses re-score to the committed reports, and the extractor code contains no held-out case (a test checks this). A timestamped external record would be needed to prove the order. Rule: enable only if every hard gate holds on every run, every primary threshold holds on the worst run, and the budget holds. Otherwise report it as measured and ship rules-only.
 
 Worst of three runs against `rules-1` on the same split (model `claude-sonnet-5-5`, synthetic data only):
 
@@ -41,6 +56,7 @@ Worst of three runs against `rules-1` on the same split (model `claude-sonnet-5-
 | Field accuracy | 0.6339 | **0.9643** | 0.7679 | **0.9762** |
 | Evidence completeness | 0.3538 | **0.9385** | 0.4459 | **0.9459** |
 | Abstention recall | 1.0 | 1.0 | 1.0 | 1.0 |
+| Abstention precision | 0.5778 | 1.0 | 0.7407 | 1.0 |
 | Conflict recall | 0.5 | 0.5 | 0.0 | 0.0 |
 | Wrong values | 0 | **2** | 0 | 0 |
 | Silent conflicts | 1 | 1 | 2 | **3** |
@@ -48,7 +64,8 @@ Worst of three runs against `rules-1` on the same split (model `claude-sonnet-5-
 | Mean cost per call | | USD 0.0058 | | USD 0.0058 |
 
 - **assisted-1 failed "wrong values not above rules".** On `h2-p3` the model quoted defined short names verbatim instead of the full legal names, so a plausible but wrong party name was accepted.
-- **assisted-2 fixed that** with reject-only party-name checks (0 wrong values and 0 wrong party names), but its worst run had 3 silent conflicts against 2 for rules, so it failed "silent conflicts not higher".
+- **Three runs were near-deterministic.** Across the three runs, the model's response text differed in 1 of 34 requests (assisted-1) and 0 of 42 (assisted-2), and the metrics were identical. "Worst of three" therefore carries almost no information about sampling variance; it is not evidence of robustness to it.
+- **assisted-2 fixed that** with reject-only party-name checks (0 wrong values and 0 wrong party names), but its worst run had 3 silent conflicts against 2 for rules, so it failed "silent conflicts not higher". The difference rests on one case (`h3-x02-example`), and the assisted design never asks the model about fields the rules already found, so the gate failure is a property of that architecture, not of the model.
 - The pre-registered decision for both is `enable_assistance = false`. The stop rule allowed no third attempt, and nothing was tuned on held-out data. The runtime therefore uses the rules only. The assisted code is imported only by the evaluation tooling ([`scripts/eval_assisted.py`](../apps/api/scripts/eval_assisted.py)), not by the API or the worker.
 - Assistance raised accuracy and evidence completeness substantially, and still failed gates that were fixed in advance. Reports: [`assisted-1-report.json`](../corpus/eval/assisted-1-report.json), [`assisted-2-report.json`](../corpus/eval/assisted-2-report.json).
 
@@ -63,7 +80,9 @@ make eval-assisted     # replays the committed model responses (no model call) a
 
 ## Limitations
 
-- **Same author.** One author wrote the held-out templates and the extractors. Pre-registration, freeze order, generated ground truth and disjoint templates mitigate this; they do not remove it. Held-out measures unseen phrasings, not independence.
+- **Same author.** One author wrote the held-out templates and the extractors. Pre-registration, freeze order, generated ground truth and disjoint templates are intended to mitigate this; they do not remove it, and the freeze order cannot be verified from this repository (see above). Held-out measures unseen templates by the same author, not independence.
+- **Generator-built and shaped around a known failure.** Ground truth is derived from the generator's own parameters. The `heldout-3` entity category (10 of 24 cases) was written after assisted-1 failed on defined short party names, and assisted-2's verifier targets that class, so `wrong_party_names = 0` there is partly by design.
+- **Synthetic only.** No real or third-party contracts were measured; a third-party set is the missing evidence.
 - **Small and regular.** 16 and 24 cases (112 and 168 fields). Generated text is more regular than real agreements. Treat the numbers as directional evidence reported with their counts.
 - **One document type.** Service agreements, 7 fields, text PDFs only (no OCR).
 - **No retrieval or ranking metrics**: nothing here retrieves.
