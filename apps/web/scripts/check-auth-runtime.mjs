@@ -695,7 +695,7 @@ try {
     await session("revoked-token", now - 120),
   );
   check(
-    "API 401 on an older session redirects to login (which clears the cookie)",
+    "API 401 on an older session redirects to login",
     toLogin(rejected),
     `${rejected.status}`,
   );
@@ -730,18 +730,19 @@ try {
   const cleared = callback.headers.getSetCookie();
   check("callback without a transaction is 400", callback.status === 400);
   check(
-    "callback clears both cookies with __Host- attributes",
-    ["__Host-session", "__Host-oidc"].every((name) =>
-      cleared.some(
-        (c) =>
-          c.startsWith(`${name}=;`) &&
-          /Max-Age=0/i.test(c) &&
-          /Secure/i.test(c) &&
-          /HttpOnly/i.test(c) &&
-          /Path=\//.test(c) &&
-          !/Domain=/i.test(c),
+    "callback clears the sign-in cookie with __Host- attributes and leaves the session cookie alone",
+    !cleared.some((c) => c.startsWith("__Host-session=")) &&
+      ["__Host-oidc"].every((name) =>
+        cleared.some(
+          (c) =>
+            c.startsWith(`${name}=;`) &&
+            /Max-Age=0/i.test(c) &&
+            /Secure/i.test(c) &&
+            /HttpOnly/i.test(c) &&
+            /Path=\//.test(c) &&
+            !/Domain=/i.test(c),
+        ),
       ),
-    ),
     JSON.stringify(cleared),
   );
 
@@ -2089,9 +2090,9 @@ try {
       const approvedReviewed = (
         await render(`${docPath("reviewed")}?review=approved`)
       ).body;
-      const savedCompleted = (
-        await render(`${docPath("completed")}?review=decided`)
-      ).body;
+      // A member's state holds one decision for a record with flagged fields.
+      const savedPartial = (await render(`${docPath("member")}?review=decided`))
+        .body;
       check(
         "review: after a decision the message says how many fields are left (or that all are decided), from the API's state; after approval, the version",
         savedReviewed.includes(
@@ -2100,22 +2101,30 @@ try {
           approvedReviewed.includes(
             notice("status", "Record approved as version 1."),
           ) &&
-          // No flagged field at all: nothing about "left to review".
-          savedCompleted.includes(notice("status", "Decision saved.")) &&
-          flashed.decided.includes("2 fields left to review"),
+          savedPartial.includes("Decision saved.") &&
+          savedPartial.includes("left to review"),
+      );
+      // The code comes from the URL: with no decision or approval in the API's
+      // state for the record, a forged link shows no success message.
+      const forgedCompleted = (
+        await render(`${docPath("completed")}?review=decided`)
+      ).body;
+      check(
+        "review: ?review=decided / ?review=approved are not believed without a decision / approved version in the API's state",
+        !/class="page-notice"/.test(flashed.decided) &&
+          !/class="page-notice"/.test(flashed.approved) &&
+          !/class="page-notice"/.test(forgedCompleted) &&
+          !flashed.approved.includes("Record approved") &&
+          !forgedCompleted.includes("Decision saved"),
       );
       check(
         "review: fixed messages for the route codes in a live region that is empty on load (announced when filled); unknown codes are ignored",
-        flashed.decided.includes(
-          notice("status", "Decision saved. 2 fields left to review."),
+        flashed.stale.includes(
+          notice(
+            "alert",
+            "This record changed since you opened it. Nothing was saved; review the current state.",
+          ),
         ) &&
-          flashed.approved.includes(notice("status", "Record approved.")) &&
-          flashed.stale.includes(
-            notice(
-              "alert",
-              "This record changed since you opened it. Nothing was saved; review the current state.",
-            ),
-          ) &&
           flashed.unresolved.includes(
             notice(
               "alert",

@@ -13,6 +13,7 @@ import {
   SESSION_COOKIE,
   TRANSACTION_COOKIE,
   TRANSACTION_SECONDS,
+  SessionTooLargeError,
   sealSession,
   sealTransaction,
   unsealTransaction,
@@ -59,8 +60,9 @@ export async function handleLogin(
     status: 302,
     headers: NO_STORE,
   });
-  // Starting a login ends any existing session (also how pages invalidate one).
-  clear(response, SESSION_COOKIE);
+  // An existing session is left alone: this is a GET any site can link to, so
+  // clearing here would let a cross-site link sign the user out. A successful
+  // callback replaces the session cookie; a failed one leaves it in place.
   response.cookies.set(TRANSACTION_COOKIE, transaction, {
     ...COOKIE_ATTRIBUTES,
     maxAge: TRANSACTION_SECONDS,
@@ -99,15 +101,26 @@ export async function handleCallback(
 
   const now = deps.now();
   const lifetime = Math.min(tokens.expiresIn, MAX_SESSION_SECONDS);
-  const session = await sealSession(
-    {
-      accessToken: tokens.accessToken,
-      expiresAt: now + lifetime,
-      createdAt: now,
-    },
-    config.sessionPasswords,
-    now,
-  );
+  let session;
+  try {
+    session = await sealSession(
+      {
+        accessToken: tokens.accessToken,
+        expiresAt: now + lifetime,
+        createdAt: now,
+      },
+      config.sessionPasswords,
+      now,
+    );
+  } catch (error) {
+    // A fixed category, never the size or the token.
+    return callbackFailed(
+      deps,
+      error instanceof SessionTooLargeError
+        ? "session_too_large"
+        : "session_seal_failed",
+    );
+  }
   const response = NextResponse.redirect(
     new URL(safeReturnTo(transaction.returnTo), config.appOrigin),
     { status: 303, headers: NO_STORE },
@@ -161,7 +174,10 @@ function callbackFailed(deps: AuthDeps, reason: string): NextResponse {
       headers: { ...NO_STORE, "Content-Type": "text/html; charset=utf-8" },
     },
   );
-  clear(response, SESSION_COOKIE);
+  // Only the transient sign-in state is dropped. An existing session is left
+  // alone: an unsolicited or failed callback (any site can send the browser to
+  // /auth/callback) must not sign the user out. Only a successful sign-in
+  // replaces the session cookie.
   clear(response, TRANSACTION_COOKIE);
   return response;
 }

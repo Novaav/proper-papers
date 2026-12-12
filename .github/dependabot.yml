@@ -15,6 +15,18 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 0
+  # The parser reads untrusted PDFs: its locked environment and its image base
+  # get the same coverage as the other components.
+  - package-ecosystem: "uv"
+    directory: "/apps/parser"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+  - package-ecosystem: "docker"
+    directory: "/apps/parser"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

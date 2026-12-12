@@ -535,8 +535,9 @@ class CandidateEvidence(Base):
     quote: Mapped[str] = mapped_column(Text)
 
 
-# R1 review (migration 0009). Both tables are append-only for every role (a
-# trigger refuses UPDATE, DELETE and TRUNCATE). A decision resolves one field of
+# R1 review (migration 0009). Both tables are append-only for ordinary
+# statements of every role (a trigger refuses UPDATE, DELETE and TRUNCATE; the owner
+# could still disable the trigger with DDL). A decision resolves one field of
 # a finished run: the chosen candidate (by its ordinal) or UNKNOWN, never free
 # text. An approval freezes the run and the decisions up to `decisions_through`
 # into an immutable `approved_record.v1` document, stored as its canonical JSON

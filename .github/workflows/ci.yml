@@ -103,13 +103,13 @@ jobs:
       # The isolated parser image (DI-1): apps/api/tests/test_parser_sandbox.py runs the
       # corpus and the isolation probes through it and is mandatory under GitHub Actions.
       - name: Build the parser image
-        run: make parser-image PARSER_IMAGE=production-ai-flagship-parser:ci
+        run: make parser-image PARSER_IMAGE=proper-papers-parser:ci
       - run: make api-check
         env:
           REAL_CLAMD_ADDRESS: tcp://127.0.0.1:3310
           REAL_CLAMD_TIGHT_ADDRESS: tcp://127.0.0.1:3311
           REQUIRE_REAL_CLAMD: "1"
-          PARSER_IMAGE: production-ai-flagship-parser:ci
+          PARSER_IMAGE: proper-papers-parser:ci
           REQUIRE_PARSER_SANDBOX: "1"
       - name: ClamAV logs
         if: failure()
@@ -133,19 +133,19 @@ jobs:
           version: "0.10.4"
           enable-cache: false
       - run: make parser-setup parser-check
-      - run: make parser-image PARSER_IMAGE=production-ai-flagship-parser:ci
+      - run: make parser-image PARSER_IMAGE=proper-papers-parser:ci
       - run: make api-setup
       - name: Measure the parser limits
-        run: make parser-measure PARSER_IMAGE=production-ai-flagship-parser:ci
+        run: make parser-measure PARSER_IMAGE=proper-papers-parser:ci
       # DI-1 extraction evaluation through the real sandbox: dev gates are hard, held-out
       # must not regress against corpus/eval/heldout-baseline.json (scripts/evaluate.py).
       - name: Evaluate extraction
-        run: make eval PARSER_IMAGE=production-ai-flagship-parser:ci
+        run: make eval PARSER_IMAGE=proper-papers-parser:ci
       # AI1: every frozen profile's committed responses (corpus/eval/assisted-*/) re-scored
       # through the real sandbox, offline (no key, no network): every run's hard gates must
       # hold and the result must reproduce the committed report (scripts/eval_assisted.py).
       - name: Evaluate assisted extraction (recorded responses)
-        run: make eval-assisted PARSER_IMAGE=production-ai-flagship-parser:ci
+        run: make eval-assisted PARSER_IMAGE=proper-papers-parser:ci
 
   # The supported local scanner helper (scripts/local-clamav.sh) on a runner with Docker.
   scanner-tooling:
@@ -164,7 +164,7 @@ jobs:
           if [ -n "$updated" ]; then
             scripts/local-clamav.sh status | grep -q "VERSION -> ClamAV 1.4.6/$updated/"
           fi
-          docker port production-ai-flagship-clamd | tee ports.txt
+          docker port proper-papers-clamd | tee ports.txt
           grep -qx '3310/tcp -> 127.0.0.1:3310' ports.txt
           test "$(wc -l < ports.txt)" -eq 1
           scripts/local-clamav.sh status | tee status.txt
@@ -179,11 +179,11 @@ jobs:
       - name: Never touches a container it does not own
         run: |
           image="$(sed -n 's/^ *CLAMAV_IMAGE: *\(clamav\/clamav:[^ ]*\) *$/\1/p' .github/workflows/ci.yml)"
-          docker create --name production-ai-flagship-clamd "$image" true >/dev/null
+          docker create --name proper-papers-clamd "$image" true >/dev/null
           if scripts/local-clamav.sh remove; then exit 1; fi
           if scripts/local-clamav.sh up; then exit 1; fi
-          docker inspect production-ai-flagship-clamd >/dev/null
-          docker rm production-ai-flagship-clamd >/dev/null
+          docker inspect proper-papers-clamd >/dev/null
+          docker rm proper-papers-clamd >/dev/null
 
   web:
     runs-on: ubuntu-24.04
@@ -198,3 +198,5 @@ jobs:
           package-manager-cache: false
       # Corepack (bundled with Node 24) provides the pnpm version pinned in apps/web/package.json.
       - run: make web-setup web-check
+      # Production dependencies must have no known high or critical advisory (npm registry).
+      - run: make web-audit

@@ -137,10 +137,11 @@ test("login redirects to the IdP with PKCE S256, state, nonce, audience and open
   assert.ok((params.get("state") ?? "").length >= 32);
   assert.ok((params.get("nonce") ?? "").length >= 32);
   assert.equal(params.has("client_secret"), false);
-  // The transaction cookie is sealed and short-lived; any existing session is cleared.
+  // The transaction cookie is sealed and short-lived; an existing session is not touched.
   assertHostCookie(cookies(response).get(TRANSACTION_COOKIE), 600);
   assert.ok(transaction && !transaction.includes(params.get("state") ?? "-"));
-  assertCleared(response, SESSION_COOKIE);
+  // A GET that any site can link to must not end the user's session.
+  assert.equal(cookies(response).has(SESSION_COOKIE), false);
 });
 
 test("each login gets fresh state, nonce and verifier", async () => {
@@ -234,6 +235,19 @@ test("the callback URL is built from APP_ORIGIN, not the request's host", async 
   );
 });
 
+test("a token too large for the cookie fails the sign-in visibly, with a logged category", async () => {
+  idp.overrides = { body: { access_token: "t".repeat(3000) } };
+  const { location, transaction } = await login();
+  const response = await callback(
+    `code=${idp.code}&state=${location.searchParams.get("state")}`,
+    transaction,
+  );
+  assert.equal(response.status, 400);
+  assert.equal(cookies(response).has(SESSION_COOKIE), false);
+  assertCleared(response, TRANSACTION_COOKIE);
+  assert.deepEqual(logs, ["auth callback failed: session_too_large"]);
+});
+
 // --- callback: failures ----------------------------------------------------------------------
 
 async function assertCallbackFails(
@@ -251,11 +265,9 @@ async function assertCallbackFails(
   );
   assert.equal(response.status, 400);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.ok(
-    !cookies(response).get(SESSION_COOKIE)?.value,
-    "no session is created",
-  );
-  assertCleared(response, SESSION_COOKIE);
+  // No session is created, and an existing one is not touched (no Set-Cookie
+  // for it at all); only the transient sign-in cookie is cleared.
+  assert.equal(cookies(response).has(SESSION_COOKIE), false);
   assertCleared(response, TRANSACTION_COOKIE);
   assert.deepEqual(logs, [`auth callback failed: ${expectedLog}`]);
   const body = await response.text();

@@ -154,7 +154,7 @@ def test_pipeline_version_names_the_exact_parser_image() -> None:
     assert f"service_agreement.v1+rules-1+parser@{IMAGE}" == PIPELINE
     assert parser_image_id_from_env({}) is None
     assert parser_image_id_from_env({"PARSER_IMAGE_ID": IMAGE}) == IMAGE
-    for bad in ("production-ai-flagship-parser:local", "sha256:abc", IMAGE.upper(), IMAGE + "0"):
+    for bad in ("proper-papers-parser:local", "sha256:abc", IMAGE.upper(), IMAGE + "0"):
         with pytest.raises(ProcessingConfigError):
             parser_image_id_from_env({"PARSER_IMAGE_ID": bad})
         with pytest.raises(ProcessingConfigError):

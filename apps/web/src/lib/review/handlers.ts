@@ -279,9 +279,34 @@ async function readForm(request: Request): Promise<URLSearchParams | null> {
   ) {
     return null;
   }
-  const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_FORM_BYTES) return null;
-  return new URLSearchParams(body);
+  // The declared length is only a hint (it may be missing or false): the body
+  // is counted as it streams and cancelled as soon as it passes the cap.
+  if (!request.body) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_FORM_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+    return new URLSearchParams(
+      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
+    );
+  } catch {
+    // A failed read (the client went away, the request was aborted) or a body
+    // that is not UTF-8: an invalid form. Stop the stream so nothing keeps it open.
+    await reader.cancel().catch(() => undefined);
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 /** Exactly these fields, each once; anything else makes the form invalid. */

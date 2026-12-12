@@ -4,7 +4,7 @@ UV := uv --directory $(API_DIR)
 # The isolated PDF parser (DI-1): its own locked environment and container image.
 PARSER_DIR := apps/parser
 PARSER_UV := uv --directory $(PARSER_DIR)
-PARSER_IMAGE ?= production-ai-flagship-parser:local
+PARSER_IMAGE ?= proper-papers-parser:local
 DOCKER ?= docker
 
 WEB_DIR := apps/web
@@ -12,7 +12,7 @@ WEB_DIR := apps/web
 # Corepack reads the pin from the working directory, so it must run inside $(WEB_DIR).
 PNPM := cd $(WEB_DIR) && COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack pnpm
 
-.PHONY: check parser-setup parser-format parser-check parser-image parser-measure eval eval-baseline eval-assisted api-setup api-format api-check api-run api-worker api-scanner-up api-scanner-status api-scanner-update api-scanner-down api-live-scan-check api-admin api-db-operator-role api-db-install api-db-up api-db-down api-db-migrate api-test-db api-test-db-migrate web-node web-setup web-format web-check web-dev web-dev-https demo-db demo-reset demo-drop demo-api demo-worker demo-admin demo-corpus
+.PHONY: check parser-setup parser-format parser-check parser-image parser-measure eval eval-baseline eval-assisted api-setup api-format api-check api-run api-worker api-scanner-up api-scanner-status api-scanner-update api-scanner-down api-live-scan-check api-admin api-db-operator-role api-db-install api-db-up api-db-down api-db-migrate api-test-db api-test-db-migrate web-node web-setup web-format web-check web-audit web-dev web-dev-https demo-db demo-reset demo-drop demo-api demo-worker demo-admin demo-corpus
 
 check: parser-check api-check web-check
 
@@ -173,6 +173,11 @@ web-check: web-node
 	$(PNPM) run build
 	$(PNPM) run check:bundle
 	$(PNPM) run check:runtime
+
+# Needs the network (npm registry advisories). Production dependencies only: the
+# remaining dev-only advisories are in lint tooling that is not shipped (docs/security.md).
+web-audit: web-node
+	$(PNPM) audit --prod --audit-level=high
 
 web-dev: web-node
 	$(PNPM) run dev

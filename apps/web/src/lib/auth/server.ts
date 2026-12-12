@@ -44,7 +44,7 @@ export async function readSession(): Promise<Session | null> {
   );
 }
 
-/** Where a page sends the browser to (re)authenticate; the login route clears any session. */
+/** Where a page sends the browser to (re)authenticate; the login route leaves an existing session alone (the callback replaces it). */
 export function loginPath(returnTo: string): string {
   return `/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
 }

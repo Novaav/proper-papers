@@ -44,7 +44,7 @@ PostgreSQL schema `app`: `tenants`, `users`, `memberships`, `workspaces`, `docum
 | Invariant | Enforced by |
 |---|---|
 | A request sees only its own tenant's rows, and only as a member | Forced row-level security and the membership check in `tenant_transaction` |
-| No document version exists without a clean first scan; content is readable only while the latest verdict is clean | Deferred constraint trigger and row-level security (migration `0007`) |
+| No document version exists without a clean first-scan row; content is readable only while the latest verdict is clean | Deferred constraint trigger and row-level security (migration `0007`). The verdict row is written by the application, so the database guarantees the row, not that a scan happened. |
 | Stored document bytes are the uploaded bytes | SHA-256 recorded at upload; the same bytes are returned |
 | Every found value has evidence that equals the page text at its offsets | `evidence_violations` in the worker, and structure checks in the database |
 | A value is never invented: missing evidence is UNKNOWN with a reason, disagreement is a conflict | The extraction contract (`extraction/contract.py`); no numeric confidence exists |
