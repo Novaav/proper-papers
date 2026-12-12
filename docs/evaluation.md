@@ -16,9 +16,9 @@ All data is synthetic, written by the same author as the extractors, and built b
 | Split | Cases | Role |
 |---|---|---|
 | `dev` | 22 | The rules were written against these. Every accuracy gate is hard (100 %). |
-| `heldout` | 8 | Written from the contract before any extractor existed (author's account); gated on no regression. |
-| `heldout-2` | 16 | Pre-registered (by the author's account) before any prompt or model existed; measures assisted-1. |
-| `heldout-3` | 24 | Pre-registered (by the author's account) before assisted-2 was frozen; measures assisted-2. |
+| `heldout` | 8 | Written from the contract before any extractor existed; gated on no regression. |
+| `heldout-2` | 16 | Pre-registered before any prompt or model existed; measures assisted-1. |
+| `heldout-3` | 24 | Pre-registered before assisted-2 was frozen; measures assisted-2. |
 | `assist-dev` | 10 | Disjoint templates used to develop assisted-2. |
 
 "Held-out" here means templates the extractor was not developed against, written by the same author with the same generator family; it does not mean independent or real-world data. See [Limitations](#limitations).
@@ -44,9 +44,9 @@ Sources: [`heldout-baseline.json`](../corpus/eval/heldout-baseline.json), [`held
 
 Design ([`assisted.py`](../apps/api/src/api/extraction/assisted.py)): the rules run first and their results are final. For fields the rules left `not_found`, a model proposes quoted mentions; it decides no value. Each mention is verified deterministically (the quote must occur verbatim on that page, offsets computed locally) and then passes through the same normalisers and contract checks as the rules' own mentions. A wrong or missing model answer leaves the rules' result unchanged.
 
-Protocol (as declared by the author): the held-out split and the decision thresholds were registered before the model-assisted extractor existed ([`heldout-2-preregistration.md`](../corpus/eval/heldout-2-preregistration.md), [`heldout-3-preregistration.md`](../corpus/eval/heldout-3-preregistration.md)), and each configuration (prompt hash, model, effort, verifier version, output schema hash) was frozen before its first held-out call, then measured in three runs.
+Protocol: the held-out split and the decision thresholds were registered before the model-assisted extractor existed ([`heldout-2-preregistration.md`](../corpus/eval/heldout-2-preregistration.md), [`heldout-3-preregistration.md`](../corpus/eval/heldout-3-preregistration.md)), and each configuration (prompt hash, model, effort, verifier version, output schema hash) was frozen before its first held-out call, then measured in three runs.
 
-**What this repository can and cannot show about that order.** The public Git history is a curated snapshot of five commits made after development in a private repository (see the README), so it cannot show when each file was frozen or in what order. The pre-registration files pin SHA-256 hashes, but a hash committed in the same commit as the data it pins proves integrity of the data, not that it was committed before the model calls. The freeze order is therefore the author's attestation. Checks that do hold: a test fails if a pinned expected output changes, the committed model responses re-score to the committed reports, and the extractor code contains no held-out case (a test checks this). A timestamped external record would be needed to prove the order. Rule: enable only if every hard gate holds on every run, every primary threshold holds on the worst run, and the budget holds. Otherwise report it as measured and ship rules-only.
+**What this repository can and cannot show about that order.** The public Git history is a curated snapshot of five commits made after development in a private repository (see the README), so it cannot show when each file was frozen or in what order. The pre-registration files pin SHA-256 hashes, but a hash committed in the same commit as the data it pins proves integrity of the data, not that it was committed before the model calls. The freeze order is therefore an attestation, not something a reader can verify. Checks that do hold: a test fails if a pinned expected output changes, the committed model responses re-score to the committed reports, and the extractor code contains no held-out case (a test checks this). A timestamped external record would be needed to prove the order. Rule: enable only if every hard gate holds on every run, every primary threshold holds on the worst run, and the budget holds. Otherwise report it as measured and ship rules-only.
 
 Worst of three runs against `rules-1` on the same split (model `claude-sonnet-5-5`, synthetic data only):
 
@@ -80,7 +80,7 @@ make eval-assisted     # replays the committed model responses (no model call) a
 
 ## Limitations
 
-- **Same author.** One author wrote the held-out templates and the extractors. Pre-registration, freeze order, generated ground truth and disjoint templates are intended to mitigate this; they do not remove it, and the freeze order cannot be verified from this repository (see above). Held-out measures unseen templates by the same author, not independence.
+- **Single source.** One person wrote the held-out templates and the extractors. Pre-registration, freeze order, generated ground truth and disjoint templates are intended to mitigate this; they do not remove it, and the freeze order cannot be verified from this repository (see above). Held-out measures unseen templates by the same author, not independence.
 - **Generator-built and shaped around a known failure.** Ground truth is derived from the generator's own parameters. The `heldout-3` entity category (10 of 24 cases) was written after assisted-1 failed on defined short party names, and assisted-2's verifier targets that class, so `wrong_party_names = 0` there is partly by design.
 - **Synthetic only.** No real or third-party contracts were measured; a third-party set is the missing evidence.
 - **Small and regular.** 16 and 24 cases (112 and 168 fields). Generated text is more regular than real agreements. Treat the numbers as directional evidence reported with their counts.
